@@ -1,0 +1,4 @@
+#!/bin/sh
+# refresh the Audio Unit cache so hosts see Libella immediately
+killall -9 AudioComponentRegistrar >/dev/null 2>&1 || true
+exit 0

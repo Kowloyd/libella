@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Libella
+GenericName=Polyphonic Synthesizer
+Comment=Libella polyphonic synthesizer by fiftyONE3
+Exec=libella
+Icon=libella
+Terminal=false
+Categories=AudioVideo;Audio;Music;Midi;
+Keywords=synth;synthesizer;music;midi;

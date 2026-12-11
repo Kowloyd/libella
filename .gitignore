@@ -1,0 +1,13 @@
+build/
+build-*/
+cmake-build-*/
+tests/out/
+test_out/
+*.wav
+.DS_Store
+*.user
+.vs/
+.idea/
+.vscode/
+gui_preview.png
+build_preview.svg
