@@ -24,11 +24,18 @@ jobs:
       matrix:
         include:
           - name: macOS (Apple Silicon)
-            os: macos-latest   # Apple Silicon (macOS 26)
+            os: macos-latest        # Apple Silicon (macOS 26)
+            artifact: macOS-arm64
+          - name: macOS (Universal, Intel runner)
+            os: macos-15-intel      # more capacity; builds arm64 + x86_64, native on M chips
+            artifact: macOS-universal
+            universal: true
           - name: Windows (x64)
             os: windows-2022
+            artifact: Windows-x64
           - name: Linux (x86_64)
             os: ubuntu-22.04
+            artifact: Linux-x86_64
 
     steps:
       - uses: actions/checkout@v4
@@ -53,13 +60,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/_deps
-          key: juce-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+          key: juce-${{ matrix.artifact }}-${{ hashFiles('CMakeLists.txt') }}
 
       - name: Configure
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then GEN="-G Ninja"; else GEN=""; fi
-          cmake -S . -B build $GEN -DCMAKE_BUILD_TYPE=Release -DLIBELLA_COPY_AFTER_BUILD=OFF
+          UNI=""; if [ "${{ matrix.universal }}" = "true" ]; then UNI="-DLIBELLA_UNIVERSAL=ON"; fi
+          cmake -S . -B build $GEN $UNI -DCMAKE_BUILD_TYPE=Release -DLIBELLA_COPY_AFTER_BUILD=OFF
 
       - name: Build
         run: cmake --build build --config Release --parallel 4
@@ -120,7 +128,7 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: Libella-${{ env.VERSION }}-${{ runner.os }}
+          name: Libella-${{ env.VERSION }}-${{ matrix.artifact }}
           path: |
             build/installer/*.pkg
             build/installer/*.exe
