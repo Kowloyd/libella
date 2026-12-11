@@ -107,7 +107,7 @@ private:
 class Diffuser
 {
 public:
-    void prepare (float sr, float maxMs) { for (auto& a : ap) a.setMax ((int) (sr * maxMs * 0.001f)); this->sr = sr; }
+    void prepare (float sampleRate, float maxMs) { sr = sampleRate; for (auto& a : ap) a.setMax ((int) (sr * maxMs * 0.001f)); }
     float process (float x, float sizeScale, float g)
     {
         static const float ms[4] = { 1.42f, 2.37f, 3.81f, 5.13f };

@@ -71,7 +71,7 @@ private:
     // discontinuity of height h at time t (0..1) inside the current sample
     void emit (float h, float t)
     {
-        if (h == 0.0f) return;
+        if (std::fabs (h) < 1.0e-9f) return;
         const float d = 1.0f - t; // time since the step, in samples
         corrCur  += 0.5f * h * (2.0f * d - d * d - 1.0f);
         corrPrev += 0.5f * h * (d * d);

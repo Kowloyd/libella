@@ -11,7 +11,7 @@ namespace libella::fx
 class Predelay
 {
 public:
-    void prepare (float sr, float maxMs) { for (auto& l : line) l.setMaxSamples ((int) (sr * maxMs * 0.001f)); this->sr = sr; g.setTime (0.05f, sr); g.init = false; }
+    void prepare (float sampleRate, float maxMs) { sr = sampleRate; for (auto& l : line) l.setMaxSamples ((int) (sr * maxMs * 0.001f)); g.setTime (0.05f, sr); g.init = false; }
     // taps > 1: attack cluster (taps spread over attackMs with rising gains)
     void process (float inL, float inR, float ms, float attackMs, float& oL, float& oR)
     {
