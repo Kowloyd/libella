@@ -16,7 +16,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 ART="$BUILD/Libella_artefacts/Release"
 [ -d "$ART" ] || ART="$BUILD/Libella_artefacts"
 ARCH="$(lipo -archs "$ART/Standalone/Libella.app/Contents/MacOS/Libella" 2>/dev/null | tr ' ' '+' || echo arm64)"
-[ "$ARCH" = "arm64+x86_64" ] || [ "$ARCH" = "x86_64+arm64" ] && ARCH="universal"
+if [ "$ARCH" = "arm64+x86_64" ] || [ "$ARCH" = "x86_64+arm64" ]; then ARCH="universal"; fi
 OUT="$BUILD/installer"
 STAGE="$OUT/stage"
 rm -rf "$OUT"; mkdir -p "$STAGE"/{au,vst3,app}
@@ -41,10 +41,11 @@ build_component () {   # name identifier
   local name="$1" id="$2" plist="$OUT/$1.plist"
   pkgbuild --analyze --root "$STAGE/$name" "$plist" >/dev/null
   /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$plist" || true
+  # (empty-array expansion written so it also works with macOS's built-in bash 3.2 under "set -u")
   local scripts=()
-  [ "$name" = "au" ] && scripts=(--scripts "$HERE/scripts")
+  if [ "$name" = "au" ]; then scripts=(--scripts "$HERE/scripts"); fi
   pkgbuild --root "$STAGE/$name" --component-plist "$plist" --identifier "$id" --version "$VERSION" \
-           --install-location / "${scripts[@]}" "$OUT/$name.pkg"
+           --install-location / ${scripts[@]+"${scripts[@]}"} "$OUT/$name.pkg"
 }
 build_component au   com.fiftyone3.libella.au
 build_component vst3 com.fiftyone3.libella.vst3
