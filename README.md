@@ -1,147 +1,165 @@
-# LIBELLA
+# LIBELLA 1.0
 
-Polifoni sintisajzer (VST3 / AU / Standalone) po uzoru na klasični 5-glasni analogni polisint iz 1978.
-Ciljna platforma: **macOS na Apple Silicon (M1–M4)**, native arm64.
+**Polifoni sintisajzer by fiftyONE³**, po uzoru na klasični 5-glasni analogni polisint iz 1978.
+Formati: **AU** i **VST3** (macOS, Apple Silicon i Intel), **VST3** (Windows), **VST3 + LV2** (Linux) i **standalone** aplikacija na sva tri sistema.
 
-## Status — korak 1 (zvučno jezgro) ✅
+![SYNTH strana](docs/gui-synth.png)
 
-| Dio | Šta radi |
+---
+
+## Sadržaj
+1. [Instalacija](#instalacija)
+2. [Zvuk i kontrole](#zvuk-i-kontrole)
+3. [Master efekti](#master-efekti-strana-effects)
+4. [Setup: štimovanje, MIDI, korisnički preseti](#setup-strana-setup)
+5. [Preseti](#preseti-123)
+6. [Build iz koda](#build-iz-koda)
+7. [Struktura projekta i testovi](#struktura-projekta-i-testovi)
+
+---
+
+## Instalacija
+
+Instaleri nastaju automatski na GitHubu (**Actions → Build & package → Artifacts**), a pri izdavanju verzije
+(tag `v1.0.0`) i u **Releases**.
+
+| Sistem | Fajl | Instalira |
+|---|---|---|
+| macOS 11+ (M1–M4, Intel) | `Libella-1.0.0-macOS-arm64.pkg` / `-universal.pkg` | AU → `/Library/Audio/Plug-Ins/Components`, VST3 → `/Library/Audio/Plug-Ins/VST3`, app → `/Applications` |
+| Windows 10/11 x64 | `Libella-1.0.0-Windows-x64-Setup.exe` | VST3 → `C:\Program Files\Common Files\VST3`, standalone + Start meni |
+| Linux x86_64 | `libella_1.0.0_amd64.deb` ili `Libella-1.0.0-Linux-x86_64.tar.gz` | VST3, LV2, standalone (`.tar.gz`: `./install.sh`, bez root-a) |
+
+**Nepotpisani instaleri:** dok se ne doda Apple Developer ID, macOS pri prvom otvaranju pita za dozvolu
+(desni klik → *Open*, ili *System Settings → Privacy & Security → Open Anyway*). Windows može prikazati
+SmartScreen (*More info → Run anyway*). Potpisivanje: vidi `packaging/macos/build_pkg.sh` (GitHub secrets).
+
+---
+
+## Zvuk i kontrole
+
+Strana **SYNTH**, raspored kao na originalu, plus LIBELLA sekcije (teal naslovi).
+
+| Sekcija | Šta radi |
 |---|---|
-| OSC A | saw + pulse (sabiraju se), PW 1–99 %, hard sync na OSC B, ±24 polutona |
-| OSC B | saw + triangle + pulse, Fine (0–1 poluton), LO FREQ (0,4–30 Hz), Keyboard on/off |
-| Mixer | OSC A, OSC B, white noise |
-| Filter | 24 dB/okt ZDF ladder; model **Rev3 (CEM3320)** ili **Rev1/2 (SSM2040)**; samooscilacija od ~7; keyboard tracking |
-| Envelope | 2× ADSR, 1 ms – 30 s, analogne RC krive, retrigger od trenutnog nivoa (bez klikova) |
-| Poly-Mod | izvori: filter envelope, OSC B → Freq A, PW A, Filter (audio-rate) |
-| Wheel-Mod | LFO (saw/tri/square, 0,04–50 Hz) ↔ pink noise → Freq A/B, PW A/B, Filter |
-| Glasovi | 5 (podesivo 1–16), dodjela "earliest-used" kao original; Unison (lowest-note), Glide |
-| Proširenja | Velocity → Amp / Filter, Vintage (analogni drift po glasu), Unison Detune, Stereo Spread, Pedal: Sustain ili Release (kao original) |
-| Karakter | **Double** (svaka nota = 2 glasa, lijevo/desno, kao dvostruko snimljen part), **Drive** (zaprljanost raste sa jačinom udarca), **Lo-Fi** (traka: visina "pliva", visoki se omekšaju), **Bell** (nagovještaj zvona na jakom udarcu) |
-| Kvalitet | 2× oversampling, PolyBLEP sa anti-aliased sync-om (alias ≈ −50 dB na 2,6 kHz), IIR decimacija **bez latencije** |
-| MIDI | sample-accurate note/CC1/CC64/pitch bend, MIDI thru na izlaz, MIDI clock → tempo (standalone), DAW tempo (plugin) |
+| **Poly-Mod** | izvori: filter envelope i OSC B (audio-rate) → Freq A, PW A, Filter |
+| **LFO** | saw / triangle / square (miješaju se), 0,04–50 Hz |
+| **Wheel-Mod** | LFO ↔ pink noise → Freq A/B, PW A/B, Filter; INITIAL = količina bez točkića |
+| **Oscillator A** | saw + pulse, PW 1–99 %, hard SYNC na OSC B, ±24 polutona (4 oktave kao original) |
+| **Oscillator B** | saw + triangle + pulse, FINE (0–1 poluton), LO FREQ (0,4–30 Hz, kao LFO), KBD on/off |
+| **Mixer** | OSC A, OSC B, white noise |
+| **Filter** | 24 dB/okt, samooscilacija od ~7, keyboard tracking; model Rev3 (CEM3320) ili Rev1/2 (SSM2040) |
+| **Envelope** | 2 × ADSR, 1 ms – 30 s, analogne krive, bez klikova pri promjeni glasa |
+| **Amplifier** | ADSR + RELEASE prekidač (kao original) |
+| **Voice** | GLIDE, UNISON (lowest-note), DETUNE, VOICES (1–16, original 5), **DOUBLE** (svaka nota lijevo + desno), SPREAD |
+| **Character** | **DRIVE** (prljavština raste sa jačinom udarca), **LO-FI** (traka: visina pliva, visoki se omekšaju), **BELL** (nagovještaj zvona), **VINTAGE** (analogni drift), REV 1/2 filter |
+| **Master** | velocity → amp / filter, pitch bend opseg, tune, volume |
 
-## Preseti (123)
+Kvalitet: 2 × oversampling, anti-aliased oscilatori i sync, **bez latencije**. MIDI je sample-accurate
+(note, mod wheel, sustain pedal, pitch bend).
 
-| Grupa | Šta je |
-|---|---|
-| **Libella**, **Libella Light** | Libella: tamna, zasićena, puno basa i srednjih. Light: prethodna, svjetlija verzija |
-| **F1 1-1 … 5-8** (40) | Originalni fabrički programi File 1, **prepisani sa crteža panela iz manuala** (svaki knob izmjeren sa skena, visine oscilatora iz teksta) |
-| **F2 / F3** (80) | Manual daje samo imena, bez postavki. Ovo su **LIBELLA interpretacije** po imenu |
-| Init | osnovni zvuk |
+**Prečice:** dupli klik na knob vraća podrazumijevanu vrijednost · desni klik na bilo koju kontrolu = **MIDI Learn** ·
+SIZE gore desno: 50 / 75 / 100 / 125 / 150 %.
 
-Generator: `tools/gen_presets.py` → `Source/dsp/Presets.h`. Test svih preseta: `tests/presets_test.cpp`.
+---
 
 ## Master efekti (strana EFFECTS)
 
+![EFFECTS strana](docs/gui-fx.png)
+
 Lanac: **Saturation → Tape Echo → Digital Delay → Vintage Verb → Dirty Verb → Shimmer**. Svaki ima ON i MIX.
-Ništa ne dodaje latenciju.
 
 | Efekat | Šta radi |
 |---|---|
-| SATURATION | Tape / Tube / Distortion, 2x oversampling, automatska kompenzacija glasnoće |
-| TAPE ECHO | 3 glave (1:2:3, 7 kombinacija), saturacija i gubitak visokih u petlji (svako ponavljanje tamnije), wow & flutter, "motor" glide pri promjeni vremena, hiss sa AGE, stereo chorus; FEEDBACK > ~8 samooscilira (ograničeno) |
-| DIGITAL DELAY | stereo / ping-pong, modulacija, low/high cut i difuzija u petlji, COLOR: čist digital → topli BBD |
-| VINTAGE VERB | Room / Chamber / Plate / Hall / Concert Hall / Ambience × boje 1970s / 1980s / Now; predelay, decay, size, attack, early/late diffusion, mod rate/depth, high/low cut, bass mult + crossover, damping |
-| DIRTY VERB | Dirty Ambient Hall i Distorted Vibroverb: drive u petlji, warp, width, modulacija |
-| SHIMMER | pitch-shift u povratnoj petlji (+12, +7, +19, +24, −12, +5), do 60 s decay |
+| **Saturation** | Tape / Tube / Distortion, 2 × oversampling, automatska kompenzacija glasnoće |
+| **Tape Echo** | 3 glave (7 kombinacija), svako ponavljanje tamnije, wow & flutter, AGE (hiss), chorus; feedback > ~8 samooscilira |
+| **Digital Delay** | stereo / ping-pong, modulacija, filteri i difuzija u petlji, COLOR: čist digital → topli BBD |
+| **Vintage Verb** | Room / Chamber / Plate / Hall / Concert Hall / Ambience × 1970s / 1980s / Now, sve kontrole (predelay, decay, size, attack, diffusion, modulacija, cut, bass mult/xover, damping) |
+| **Dirty Verb** | Dirty Ambient Hall i Distorted Vibroverb (drive, warp, width) |
+| **Shimmer** | pitch shift u petlji (+12, +7, +19, +24, −12, +5), decay do 60 s |
 
-**Tempo sync:** kad je SYNC upaljen, TIME / PREDELAY / DELAY knob bira notnu vrijednost (1/64 … 1/1, triole, tačkaste).
-Tempo dolazi iz DAW-a; u standalone modu iz MIDI clocka (bez clocka 120 BPM).
-**MIDI learn:** desni klik na bilo koji knob ili prekidač (obje strane) → MIDI Learn → pomjeri kontroler.
-Mapiranja se čuvaju u projektu.
+**Tempo sync:** sa uključenim SYNC, TIME / PREDELAY / DELAY bira notnu vrijednost (1/64 … 1/1, triole, tačkaste).
+Tempo dolazi iz DAW-a; standalone iz dolaznog MIDI clocka ili TEMPO knoba (strana SETUP).
 
-Testovi: `tests/fx_test.cpp` (RT60, stabilnost na ekstremnim postavkama, tačnost tempo synca, CPU).
+---
 
-## GUI
+## Setup (strana SETUP)
 
-U gornjoj traci lijevo: logo **fiftyONE³** (providna pozadina, `assets/`), pa natpis LIBELLA.
-Dvije strane: **SYNTH** i **EFFECTS** (tabovi u gornjoj traci, desno od displeja preseta).
-Antracit panel po rasporedu originala (Poly-Mod, LFO, Wheel-Mod, Osc A/B, Mixer, Filter, Amp) plus LIBELLA
-sekcije (Voice, Character, Master). Amber LED prekidači, programator sa listom preseta (klik na displej),
-◀ ▶ za listanje, Pedal mod, veličina 50 / 75 / 100 / 125 / 150 % (pamti se u projektu).
-Dupli klik na knob vraća podrazumijevanu vrijednost.
+![SETUP strana](docs/gui-setup.png)
 
-Raspored je u `Source/gui/PanelLayout.h`. Iz iste tabele crtaju i JUCE editor i preview:
-`python3 tools/render_gui_preview.py gui.png "Libella" 2.0` (treba `rsvg-convert`).
+| Sekcija | Šta radi |
+|---|---|
+| **Scale mode** | kao na originalu: preštimavanje 12 nota. TUNING: Equal / Just / Pythagorean / Werckmeister III / Meantone 1/4 / Custom, ROOT (C…B), 12 knobova u centima za Custom. Štimuje i note koje već sviraju |
+| **MIDI** | THRU (dolazni MIDI na izlaz), **CLOCK OUT** (šalje MIDI clock 24 ppq: u DAW-u prati transport sa Start/Stop, standalone po TEMPO knobu), TEMPO (40–240 BPM), PEDAL (Sustain ili Release kao original) |
+| **User presets** | **SAVE** (gore u traci ili ovdje) snima trenutni zvuk (synth + efekti). Učitavanje: klik na displej → *User presets*. Folder: `Documents/fiftyONE3/Libella/Presets` (`.libella`, XML) |
 
-## Preset "Libella"
+Setup je **globalan**: promjena preseta ne mijenja štimovanje, MIDI ni pedal.
+MIDI Learn mapiranja, veličina prozora i otvorena strana čuvaju se u projektu.
 
-Topli, tamni sint za akorde, po boji iz uvoda *Everything in Its Right Place*: jedan filtrirani saw
-uz šuplji pulse, zatvoren filter sa keyboard trackingom, udvostručen lijevo/desno. Dinamika kao Rhodes:
+---
 
-- tiho: mekano i tamno, unutrašnje note akorda se čuju
-- jako: jasniji napad, više sjaja, malo prljavštine i trag zvona, pa se ton zatamni
-- kratak release, pa se promjene akorda čuju čisto
-- mod wheel: blagi vibrato. Detune (OSC B Fine) i Lo-Fi su odvojene kontrole.
+## Preseti (123)
 
-Delay i reverb (room / hall) dolaze sa master efektima u koraku 3.
+Klik na displej otvara meni po grupama, ◀ ▶ lista redom.
 
-## Instaleri (macOS / Windows / Linux)
+| Grupa | Šta je |
+|---|---|
+| **Libella**, **Libella Light** | Libella: tamna, zasićena akordska boja (inspiracija: uvod *Everything in Its Right Place*), Rhodes dinamika, tape echo + tamni hall. Light: svjetlija, sa kratkim room-om |
+| **F1 1-1 … 5-8** (40) | originalni fabrički programi File 1, **prepisani sa crteža panela iz manuala** (svaki knob izmjeren sa skena, visine oscilatora iz teksta) |
+| **F2 / F3** (80) | manual daje samo imena, bez postavki: ovo su **LIBELLA interpretacije** po imenu |
+| **Init** | osnovni zvuk |
+| **User presets** | tvoji snimljeni zvukovi |
 
-Svaki push na GitHub pokreće **GitHub Actions** (`.github/workflows/build.yml`), koji na tri prave mašine
-builda plugin, pokreće DSP testove i pravi instalere:
+---
 
-| Platforma | Fajl | Šta instalira |
+## Build iz koda
+
+Jedna komanda po sistemu (pravi i instaler u `build/installer/`):
+
+| Sistem | Potrebno | Komanda |
 |---|---|---|
-| macOS (Apple Silicon) | `Libella-<ver>-macOS-arm64.pkg` | AU, VST3, Standalone app (bira se u "Customize") |
-| Windows 10/11 x64 | `Libella-<ver>-Windows-x64-Setup.exe` | VST3 (`C:\Program Files\Common Files\VST3`), Standalone |
-| Linux x86_64 | `libella_<ver>_amd64.deb` / `Libella-<ver>-Linux-x86_64.tar.gz` | VST3, LV2, Standalone |
+| macOS | Xcode (App Store) + CMake (`brew install cmake`) | `./scripts/build-macos.sh` (M čip) ili `./scripts/build-macos.sh universal` |
+| Windows | Visual Studio 2022 (C++), CMake, Inno Setup 6 | `powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1` |
+| Linux (Debian/Ubuntu) | instalira zavisnosti sama (apt) | `./scripts/build-linux.sh` |
 
-Preuzimanje: GitHub → **Actions** → zadnji run → **Artifacts**. Tag `v0.5.1` (npr.) automatski pravi **Release** sa sva tri instalera.
+JUCE (8.0.14) se preuzima automatski; lokalna kopija: `-DJUCE_DIR=/putanja/do/JUCE`.
 
-**Napomena o potpisivanju:** bez Apple Developer ID-a macOS paket je ad-hoc potpisan — pri prvom otvaranju:
-desni klik → *Open*, ili *System Settings → Privacy & Security → Open Anyway*. Windows može prikazati SmartScreen
-(*More info → Run anyway*). Za potpisane i notarizovane buildove dodaj secrets opisane u `packaging/macos/build_pkg.sh`.
+### GitHub Actions (`.github/workflows/build.yml`)
+- **push na `main`**: Windows + Linux build, testovi, instaleri
+- **ručno** (Actions → *Build & package* → *Run workflow*) ili **tag `v*`**: i macOS (Apple Silicon + universal)
+- **tag `v*`** (npr. `git tag v1.0.0 && git push --tags`): automatski **Release** sa svim instalerima
+- `[skip ci]` u poruci commita: push bez builda
 
-Lokalni build jednom komandom: `scripts/build-macos.sh`, `scripts/build-linux.sh`, `scripts\build-windows.ps1`.
+---
 
-## Build na Mac-u (M čip)
-
-Potrebno: Xcode (iz App Store-a) i CMake (`brew install cmake`).
-
-```bash
-cd LIBELLA
-cmake -B build -G Xcode                 # JUCE 8 se sam preuzme
-cmake --build build --config Release
-```
-
-Plugini se automatski kopiraju u:
-- `~/Library/Audio/Plug-Ins/Components/Libella.component` (AU)
-- `~/Library/Audio/Plug-Ins/VST3/Libella.vst3`
-- Standalone: `build/Libella_artefacts/Release/Standalone/Libella.app`
-
-Provjera AU: `auval -v aumu Lbl1 Lbla`
-
-Universal build (i za Intel Mac): `cmake -B build -G Xcode -DLIBELLA_UNIVERSAL=ON`
-Ako već imaš JUCE lokalno: `-DJUCE_DIR=/putanja/do/JUCE`
-
-## DSP test bez DAW-a
-
-```bash
-cmake --build build --target libella_render --config Release
-cd build && ./Release/libella_render     # (Ninja/Make: ./libella_render)
-```
-Renderuje demo WAV fajlove u `out/` i ispisuje vršni nivo, NaN provjeru i CPU.
-
-## Struktura
+## Struktura projekta i testovi
 
 ```
-Source/dsp/Params.h        tabela svih parametara (jedan izvor istine: engine, plugin, preseti)
-Source/dsp/Oscillator.h    PolyBLEP oscilator sa hard sync-om
-Source/dsp/LadderFilter.h  Rev3 / Rev1-2 filter
-Source/dsp/Envelope.h      analogni ADSR
-Source/dsp/Decimator.h     2x→1x eliptični IIR (bez latencije)
-Source/dsp/SynthEngine.*   glasovi, modulacije, dodjela glasova, unison, double
-Source/dsp/Presets.h       fabrički preseti (Libella, Init)
-Source/PluginProcessor.*   JUCE omotač, MIDI, clock, stanje
-Source/PluginEditor.*      panel (JUCE)
-Source/gui/                raspored panela + look & feel
-tools/                     generator preseta, GUI preview
-tests/render.cpp           offline testovi i demo renderi
+Source/dsp/Params.h          svi parametri (jedan izvor istine: engine, plugin, preseti, GUI)
+Source/dsp/SynthEngine.*     glasovi, modulacije, dodjela glasova, unison, double, scale mode
+Source/dsp/Oscillator.h      PolyBLEP oscilator sa hard sync-om
+Source/dsp/LadderFilter.h    Rev3 / Rev1-2 filter
+Source/dsp/Envelope.h        analogni ADSR
+Source/dsp/Decimator.h       2x → 1x eliptični IIR (bez latencije)
+Source/dsp/MidiClock.h       MIDI clock izlaz (host grid / free running)
+Source/dsp/Presets.h         fabrički preseti (generiše tools/gen_presets.py)
+Source/dsp/fx/               saturacija, tape echo, digital delay, FDN reverb jezgro, 3 reverba
+Source/PluginProcessor.*     JUCE plugin: MIDI, clock, tempo, MIDI learn, korisnički preseti, stanje
+Source/PluginEditor.*        panel (3 strane)
+Source/gui/                  raspored panela (PanelLayout.h) + look & feel
+assets/                      fiftyONE³ logo
+packaging/                   macOS .pkg, Windows Inno Setup, Linux .deb / .tar.gz
+scripts/                     build jednom komandom
+tools/                       generator preseta, GUI preview (tools/render_gui_preview.py)
+tests/                       DSP testovi (bez JUCE-a)
 ```
 
-## Sljedeći koraci
-2. ✅ Preseti · scale mode (mikrotonalno štimovanje) dolazi kasnije
-3. ✅ Master efekti: 3 reverba, 2 delaya, saturacija, sync na tempo, MIDI learn
-4. ✅ Antracit panel
-5. ✅ Libella preset (dalje fino podešavanje po sluhu)
+Testovi (`ctest --test-dir build -C Release`), rade bez JUCE-a (`-DLIBELLA_BUILD_PLUGIN=OFF`):
+
+| Test | Provjerava |
+|---|---|
+| `render` | demo renderi, nivoi, NaN, CPU |
+| `presets_test` | svih 123 preseta: zvuk, bez klipovanja i NaN |
+| `fx_test` | RT60 reverba, stabilnost svih efekata na ekstremnim postavkama, tačnost tempo synca |
+| `setup_test` | scale mode (mjereno na zvuku, unutar 1 centa), MIDI clock tajming (24 ppq, ±1 sample) |
+
+Verzije: vidi [CHANGELOG.md](CHANGELOG.md).

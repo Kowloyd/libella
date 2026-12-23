@@ -47,6 +47,9 @@ enum P : int
     DR_ON, DR_STYLE, DR_MIX, DR_DELAY, DR_SYNC, DR_FB, DR_WIDTH, DR_DRIVE, DR_DIFF, DR_SIZE, DR_MODRATE, DR_MODDEPTH,
     DR_WARP, DR_HIGHCUT, DR_LOWCUT,
     SH_ON, SH_MIX, SH_PREDELAY, SH_SYNC, SH_SIZE, SH_DECAY, SH_AMOUNT, SH_PITCH, SH_DIFF, SH_MOD, SH_LOWCUT, SH_HIGHCUT,
+    // ---- Setup (global: not changed by presets)
+    TUNING, SCALE_ROOT, SCALE_C, SCALE_CS, SCALE_D, SCALE_DS, SCALE_E, SCALE_F, SCALE_FS, SCALE_G, SCALE_GS, SCALE_A,
+    SCALE_AS, SCALE_B, MIDI_THRU, CLOCK_OUT, TEMPO,
     NUM_PARAMS
 };
 
@@ -208,7 +211,50 @@ inline const ParamDef kParams[NUM_PARAMS] = {
     { "sh_mod",        "Shimmer Mod",              PType::Float,  0,    10,    3,     nullptr },
     { "sh_lowcut",     "Shimmer Low Cut",          PType::Float,  0,    10,    3,     nullptr },
     { "sh_highcut",    "Shimmer High Cut",         PType::Float,  0,    10,    6,     nullptr },
+
+    // ===== SETUP (global settings: presets do not change them)
+    // scale mode, as on the original: retune the 12 notes of the octave
+    { "tuning",        "Tuning",                   PType::Choice, 0,    5,     0,     "Equal|Just|Pythagorean|Werckmeister III|Meantone 1/4|Custom" },
+    { "scale_root",    "Tuning Root",              PType::Choice, 0,    11,    0,     "C|C#|D|D#|E|F|F#|G|G#|A|A#|B" },
+    { "scale_c",       "Custom Tuning C",          PType::Float, -100,  100,   0,     nullptr },
+    { "scale_cs",      "Custom Tuning C#",         PType::Float, -100,  100,   0,     nullptr },
+    { "scale_d",       "Custom Tuning D",          PType::Float, -100,  100,   0,     nullptr },
+    { "scale_ds",      "Custom Tuning D#",         PType::Float, -100,  100,   0,     nullptr },
+    { "scale_e",       "Custom Tuning E",          PType::Float, -100,  100,   0,     nullptr },
+    { "scale_f",       "Custom Tuning F",          PType::Float, -100,  100,   0,     nullptr },
+    { "scale_fs",      "Custom Tuning F#",         PType::Float, -100,  100,   0,     nullptr },
+    { "scale_g",       "Custom Tuning G",          PType::Float, -100,  100,   0,     nullptr },
+    { "scale_gs",      "Custom Tuning G#",         PType::Float, -100,  100,   0,     nullptr },
+    { "scale_a",       "Custom Tuning A",          PType::Float, -100,  100,   0,     nullptr },
+    { "scale_as",      "Custom Tuning A#",         PType::Float, -100,  100,   0,     nullptr },
+    { "scale_b",       "Custom Tuning B",          PType::Float, -100,  100,   0,     nullptr },
+    { "midi_thru",     "MIDI Thru",                PType::Bool,   0,    1,     1,     nullptr },
+    { "clock_out",     "MIDI Clock Out",           PType::Bool,   0,    1,     0,     nullptr },
+    { "tempo",         "Standalone Tempo",         PType::Float,  40,   240,   120,   nullptr },
 };
+
+// Global settings that a preset change must leave alone.
+inline bool isGlobalParam (int i)
+{
+    return (i >= TUNING && i <= TEMPO) || i == PEDAL_MODE;
+}
+
+// Scale mode: cents offset of a MIDI note. Tables are relative to the root key;
+// "Custom" uses the 12 knobs (absolute note names, C..B).
+inline float tuningCents (int note, int tuning, int root, const float* custom12)
+{
+    static const float tables[5][12] = {
+        { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },                                                          // equal
+        { 0, 11.73f, 3.91f, 15.64f, -13.69f, -1.96f, -9.78f, 1.96f, 13.69f, -15.64f, -3.91f, -11.73f },    // just (5-limit)
+        { 0, 13.69f, 3.91f, -5.87f, 7.82f, -1.96f, 11.73f, 1.96f, 15.64f, 5.87f, -3.91f, 9.78f },          // pythagorean
+        { 0, -9.78f, -7.82f, -5.87f, -9.78f, -1.96f, -11.73f, -3.91f, -7.82f, -11.73f, -3.91f, -7.82f },  // werckmeister III
+        { 0, -24.0f, -6.84f, 10.26f, -13.69f, 3.42f, -20.53f, -3.42f, -27.37f, -10.26f, 6.84f, -17.11f },  // 1/4-comma meantone
+    };
+    if (tuning <= 0) return 0.0f;
+    if (tuning >= 5) return custom12[((note % 12) + 12) % 12];
+    const int degree = (((note - root) % 12) + 12) % 12;
+    return tables[tuning][degree];
+}
 
 struct SynthParams
 {

@@ -91,6 +91,7 @@ private:
     std::vector<float> osL, osR, lfoBuf, pinkBuf;
 
     int numVoices() const;
+    float tunedNote (int note) const; // scale mode
     void triggerVoice (Voice& v, int note, float vel, bool retrigger);
     void releaseVoice (Voice& v);
     void unisonUpdate (bool retrigger);

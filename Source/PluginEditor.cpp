@@ -39,6 +39,7 @@ LibellaPanel::LibellaPanel (LibellaProcessor& p) : proc (p)
 
     for (const auto& c : kControls) addControl (c, 0);
     for (const auto& c : kFxControls) addControl (c, 1);
+    for (const auto& c : kSetupControls) addControl (c, 2);
 
     // ---- programmer
     for (auto* b : { &prevButton, &nextButton }) addAndMakeVisible (*b);
@@ -55,14 +56,26 @@ LibellaPanel::LibellaPanel (LibellaProcessor& p) : proc (p)
     addAndMakeVisible (programDisplay);
 
     // ---- page tabs
-    for (auto* t : { &synthTab, &fxTab }) { styleTab (*t); addAndMakeVisible (*t); }
+    for (auto* t : { &synthTab, &fxTab, &setupTab }) { styleTab (*t); addAndMakeVisible (*t); }
     synthTab.onClick = [this] { setPage (0); };
     fxTab.onClick = [this] { setPage (1); };
+    setupTab.onClick = [this] { setPage (2); };
 
-    // ---- pedal mode + size
-    pedalBox.addItemList ({ "Sustain", "Release (Prophet)" }, 1);
-    addAndMakeVisible (pedalBox);
-    pedalAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "pedal_mode", pedalBox);
+    // ---- user presets
+    styleTab (saveButton);
+    saveButton.setTooltip ("Save the current sound as a user preset");
+    saveButton.onClick = [this] { showSaveDialog(); };
+    addAndMakeVisible (saveButton);
+    for (auto* b : { &savePresetButton, &openFolderButton }) { styleTab (*b); addChildComponent (*b); }
+    savePresetButton.onClick = [this] { showSaveDialog(); };
+    openFolderButton.onClick = []
+    {
+        auto folder = LibellaProcessor::userPresetFolder();
+        folder.createDirectory();
+        folder.revealToUser();
+    };
+
+    // ---- size
 
     sizeBox.addItemList ({ "50 %", "75 %", "100 %", "125 %", "150 %" }, 1);
     sizeBox.setSelectedItemIndex (2, juce::dontSendNotification);
@@ -134,39 +147,45 @@ void LibellaPanel::addControl (const Control& c, int pageIndex)
 
 void LibellaPanel::setPage (int p)
 {
-    page = juce::jlimit (0, 1, p);
+    page = juce::jlimit (0, 2, p);
     proc.apvts.state.setProperty ("uiPage", page, nullptr);
     for (auto& it : items) it.comp->setVisible (it.page == page);
     synthTab.setToggleState (page == 0, juce::dontSendNotification);
     fxTab.setToggleState (page == 1, juce::dontSendNotification);
+    setupTab.setToggleState (page == 2, juce::dontSendNotification);
+    savePresetButton.setVisible (page == 2);
+    openFolderButton.setVisible (page == 2);
     repaint();
 }
 
 void LibellaPanel::resized()
 {
-    prevButton.setBounds (560, 14, 32, 34);
-    programDisplay.setBounds (600, 14, 360, 34);
-    nextButton.setBounds (968, 14, 32, 34);
-    synthTab.setBounds (1020, 16, 66, 30);
-    fxTab.setBounds (1092, 16, 80, 30);
-    pedalBox.setBounds (1234, 16, 120, 30);
-    sizeBox.setBounds (1424, 16, 120, 30);
+    auto place = [] (juce::Component& c, const Box& b) { c.setBounds ((int) b.x, (int) b.y, (int) b.w, (int) b.h); };
+    place (prevButton, kPrevBtn);
+    place (programDisplay, kDisplay);
+    place (nextButton, kNextBtn);
+    place (saveButton, kSaveBtn);
+    place (synthTab, kTabSynth);
+    place (fxTab, kTabFx);
+    place (setupTab, kTabSetup);
+    place (sizeBox, kSizeBox);
+    place (savePresetButton, kSavePresetBtn);
+    place (openFolderButton, kOpenFolderBtn);
 }
 
 void LibellaPanel::timerCallback()
 {
     const int cur = proc.getCurrentProgram();
     const int learn = proc.learningParam();
-    if (cur != shownProgram || learn != shownLearn) refreshDisplay();
+    const int presetCount = proc.presetChangeCount.load();
+    if (cur != shownProgram || learn != shownLearn || presetCount != shownPresetCount) refreshDisplay();
 
     const double bpm = proc.currentBpm.load();
     const int src = proc.tempoSource.load();
-    if (page == 1 && (std::abs (bpm - shownBpm) > 0.05 || src != shownTempoSrc))
+    if (page >= 1 && (std::abs (bpm - shownBpm) > 0.05 || src != shownTempoSrc))
     {
         shownBpm = bpm; shownTempoSrc = src;
-        repaint (1265, 70, 275, 240);
-        for (const auto& c : kFxControls)
-            if (c.kind == Kind::TimeKnob) repaint ((int) c.x - 40, (int) c.y + 50, 80, 16);
+        repaint();
     }
 }
 
@@ -174,6 +193,7 @@ void LibellaPanel::refreshDisplay()
 {
     shownProgram = proc.getCurrentProgram();
     shownLearn = proc.learningParam();
+    shownPresetCount = proc.presetChangeCount.load();
     if (shownLearn >= 0)
     {
         programDisplay.setText ("MIDI LEARN: " + juce::String (kParams[shownLearn].name) + "  -  move a controller", juce::dontSendNotification);
@@ -181,8 +201,7 @@ void LibellaPanel::refreshDisplay()
     }
     else
     {
-        programDisplay.setText (juce::String (shownProgram + 1).paddedLeft ('0', 3) + "  " + proc.getProgramName (shownProgram),
-                                juce::dontSendNotification);
+        programDisplay.setText (proc.presetDisplayName(), juce::dontSendNotification);
         programDisplay.setColour (juce::Label::outlineColourId, col (kColLine));
     }
     repaint();
@@ -200,7 +219,7 @@ void LibellaPanel::showProgramMenu()
 {
     if (proc.learningParam() >= 0) { proc.cancelLearn(); refreshDisplay(); return; }
 
-    juce::PopupMenu menu, libMenu, f1, f2, f3, other;
+    juce::PopupMenu menu, libMenu, f1, f2, f3, other, user;
     for (int i = 0; i < proc.getNumPrograms(); ++i)
     {
         const auto name = proc.getProgramName (i);
@@ -209,21 +228,59 @@ void LibellaPanel::showProgramMenu()
                      : name.startsWith ("Libella") ? libMenu : other;
         target.addItem (i + 1, name, true, ticked);
     }
+    const auto userFiles = proc.userPresetFiles();
+    for (int i = 0; i < userFiles.size(); ++i) user.addItem (10000 + i, userFiles[i].getFileNameWithoutExtension());
+    if (userFiles.isEmpty()) user.addItem (-1, "(no user presets yet)", false);
+    user.addSeparator();
+    user.addItem (9001, "Save current sound...");
+    user.addItem (9002, "Open preset folder");
+
     menu.addSubMenu ("Libella", libMenu);
+    menu.addSubMenu ("User presets", user);
     menu.addSubMenu ("File 1 - original factory programs", f1);
     menu.addSubMenu ("File 2 - interpretations", f2);
     menu.addSubMenu ("File 3 - interpretations", f3);
     menu.addSubMenu ("Other", other);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&programDisplay),
-                        [this] (int result)
+                        [this, userFiles] (int result)
                         {
-                            if (result > 0)
+                            if (result >= 10000 && result - 10000 < userFiles.size())
+                                proc.loadUserPreset (userFiles[result - 10000]);
+                            else if (result == 9001)
+                                showSaveDialog();
+                            else if (result == 9002)
+                            {
+                                auto folder = LibellaProcessor::userPresetFolder();
+                                folder.createDirectory();
+                                folder.revealToUser();
+                            }
+                            else if (result > 0 && result <= proc.getNumPrograms())
                             {
                                 proc.setCurrentProgram (result - 1);
                                 proc.updateHostDisplay();
-                                refreshDisplay();
                             }
+                            refreshDisplay();
                         });
+}
+
+void LibellaPanel::showSaveDialog()
+{
+    auto* w = new juce::AlertWindow ("Save preset", "Name of the new user preset:", juce::MessageBoxIconType::NoIcon, this);
+    auto current = proc.presetDisplayName().fromFirstOccurrenceOf ("  ", false, false);
+    w->addTextEditor ("name", current.isNotEmpty() ? current + " copy" : "My preset");
+    w->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<LibellaPanel> safe (this);
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int result)
+    {
+        if (result != 1 || safe == nullptr) return;
+        const auto name = w->getTextEditorContents ("name").trim();
+        if (name.isEmpty()) return;
+        if (! safe->proc.saveUserPreset (name))
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Save preset",
+                                                    "Could not write the preset file in\n" + LibellaProcessor::userPresetFolder().getFullPathName());
+        safe->refreshDisplay();
+    }), true);
 }
 
 void LibellaPanel::showLearnMenu (int paramIndex)
@@ -256,6 +313,13 @@ juce::String LibellaPanel::valueText (const Control& c) const
         return range.start < 0 ? (iv > 0 ? "+" : "") + juce::String (iv) : juce::String (iv);
     }
     if (c.kind == Kind::FxChoice) return param->getCurrentValueAsText();
+    const juce::String id (c.paramId);
+    if (id.startsWith ("scale_"))
+    {
+        const int cents = juce::roundToInt (v);
+        return (cents > 0 ? "+" : "") + juce::String (cents) + " c";
+    }
+    if (id == "tempo") return juce::String (juce::roundToInt (v)) + " BPM";
     if (c.kind == Kind::TimeKnob)
         for (const auto& t : kTimeLinks)
             if (juce::String (t.timeId) == c.paramId)
@@ -291,8 +355,7 @@ void LibellaPanel::paint (juce::Graphics& g)
     g.setFont (panelFont (10.0f, false, 0.25f));
     g.drawText ("POLYPHONIC SYNTHESIZER", (int) kSubtitleX, 14, 220, 34, juce::Justification::centredLeft);
     g.setFont (panelFont (9.5f, false, 0.15f));
-    g.drawText ("PEDAL", 1186, 16, 48, 30, juce::Justification::centredLeft);
-    g.drawText ("SIZE", 1376, 16, 48, 30, juce::Justification::centredLeft);
+    g.drawText ("SIZE", (int) kSizeBox.x - 48, 16, 48, 30, juce::Justification::centredLeft);
 
     // sections
     auto drawSection = [&g] (const Section& s)
@@ -306,8 +369,9 @@ void LibellaPanel::paint (juce::Graphics& g)
         g.setFont (panelFont (10.5f, true, 0.2f));
         g.drawText (s.title, (int) s.x + 14, (int) s.y + 10, (int) s.w - 28, 16, juce::Justification::centredLeft);
     };
-    if (page == 0) for (const auto& s : kSections) drawSection (s);
-    else           for (const auto& s : kFxSections) drawSection (s);
+    if (page == 0)      for (const auto& s : kSections) drawSection (s);
+    else if (page == 1) for (const auto& s : kFxSections) drawSection (s);
+    else                for (const auto& s : kSetupSections) drawSection (s);
 
     // labels, scales, value readouts
     for (const auto& it : items)
@@ -371,6 +435,34 @@ void LibellaPanel::paint (juce::Graphics& g)
         g.setFont (panelFont (10.5f));
         g.drawFittedText ("Right-click any knob or switch and choose MIDI Learn, then move a controller. "
                           "Learned controls are saved with the project.", 1290, 220, 235, 70, juce::Justification::topLeft, 5);
+    }
+
+    // setup page texts
+    if (page == 2)
+    {
+        auto para = [&g] (const juce::String& t, int x, int y, int w, int h, bool bright = false)
+        {
+            g.setColour (col (bright ? kColText : kColTextDim));
+            g.setFont (panelFont (10.5f));
+            g.drawFittedText (t, x, y, w, h, juce::Justification::topLeft, 6);
+        };
+        para ("Scale mode, as on the original: retunes the 12 notes of the octave. Choose a temperament and its root key, "
+              "or CUSTOM and set each note in cents with the knobs below.", 190, 112, 800, 50);
+        const int src = proc.tempoSource.load();
+        para (juce::String ("Tempo now: ") + juce::String (proc.currentBpm.load(), 1) + " BPM  ("
+              + (src == 1 ? "from the DAW" : src == 2 ? "from incoming MIDI clock" : "TEMPO knob") + ")", 1060, 210, 460, 18, true);
+        para ("CLOCK OUT sends MIDI clock (24 ppq): in a DAW it follows the transport (Start / Stop), "
+              "standalone it runs at the TEMPO knob. THRU passes incoming MIDI to the output.", 1060, 232, 460, 60);
+        para ("Save the current sound (synth + effects) with SAVE in the top bar or the button below. "
+              "User presets appear in the preset menu (click the display) under \"User presets\". "
+              "Tuning, MIDI and pedal settings are global: presets do not change them.", 44, 360, 710, 60);
+        para ("Folder:  " + LibellaProcessor::userPresetFolder().getFullPathName(), 44, 430, 710, 20, true);
+        para (juce::String ("LIBELLA ") + JucePlugin_VersionString + "  -  fiftyONE3", 820, 360, 700, 20, true);
+        para ("Polyphonic synthesizer modelled on the classic 5-voice analog poly of 1978, with master effects. "
+              "File 1 programs are transcribed from the original Rev 3.3 owner's manual; File 2 and 3 are "
+              "interpretations of the program names. Formats: AU (macOS), VST3, LV2 (Linux), standalone.",
+              820, 386, 700, 80);
+        para ("Right-click any control for MIDI Learn. Double-click a knob to reset it.", 820, 470, 700, 20);
     }
 
     g.setColour (col (kColTextDim));

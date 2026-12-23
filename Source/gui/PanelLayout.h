@@ -15,6 +15,17 @@ constexpr float kLogoCx = 52.0f, kLogoTop = 5.0f, kLogoH = 31.0f;  // logo image
 constexpr float kLogoTextBaseline = 52.0f, kLogoTextSize = 10.5f;  // "fifty" + bold "ONE" + superscript "3"
 constexpr float kWordmarkX = 100.0f, kSubtitleX = 262.0f;
 
+// header controls (x, y, w, h)
+struct Box { float x, y, w, h; };
+constexpr Box kPrevBtn   {  480, 14,  32, 34 };
+constexpr Box kDisplay   {  520, 14, 320, 34 };
+constexpr Box kNextBtn   {  848, 14,  32, 34 };
+constexpr Box kSaveBtn   {  888, 14,  56, 34 };
+constexpr Box kTabSynth  {  960, 16,  66, 30 };
+constexpr Box kTabFx     { 1032, 16,  80, 30 };
+constexpr Box kTabSetup  { 1118, 16,  70, 30 };
+constexpr Box kSizeBox   { 1424, 16, 120, 30 };
+
 enum class Kind { Knob, StepKnob, SilverKnob, Switch,
                   FxKnob,     // knob without 0/10 numbers (dense effects page)
                   FxChoice,   // stepped knob that shows the choice name
@@ -207,6 +218,38 @@ inline const Control kFxControls[] = {
     { "sh_lowcut",    Kind::FxKnob,   1446, 488, "LOW CUT" },
     { "sh_highcut",   Kind::FxKnob,   1510, 488, "HIGH CUT" },
 };
+
+// ---------------------------------------------------------------- SETUP page
+inline const Section kSetupSections[] = {
+    { "SCALE MODE",       20,  70, 1000, 240, false },
+    { "MIDI",           1035,  70,  505, 240, false },
+    { "USER PRESETS",     20, 320,  760, 240, true  },
+    { "ABOUT",           795, 320,  745, 240, false },
+};
+
+inline const Control kSetupControls[] = {
+    { "tuning",       Kind::FxChoice,   60, 138, "TUNING" },
+    { "scale_root",   Kind::FxChoice,  124, 138, "ROOT" },
+    { "scale_c",      Kind::FxKnob,     60, 238, "C" },
+    { "scale_cs",     Kind::FxKnob,    138, 238, "C#" },
+    { "scale_d",      Kind::FxKnob,    216, 238, "D" },
+    { "scale_ds",     Kind::FxKnob,    294, 238, "D#" },
+    { "scale_e",      Kind::FxKnob,    372, 238, "E" },
+    { "scale_f",      Kind::FxKnob,    450, 238, "F" },
+    { "scale_fs",     Kind::FxKnob,    528, 238, "F#" },
+    { "scale_g",      Kind::FxKnob,    606, 238, "G" },
+    { "scale_gs",     Kind::FxKnob,    684, 238, "G#" },
+    { "scale_a",      Kind::FxKnob,    762, 238, "A" },
+    { "scale_as",     Kind::FxKnob,    840, 238, "A#" },
+    { "scale_b",      Kind::FxKnob,    918, 238, "B" },
+    { "midi_thru",    Kind::Switch,   1080, 138, "THRU" },
+    { "clock_out",    Kind::Switch,   1144, 138, "CLOCK OUT" },
+    { "tempo",        Kind::FxKnob,   1222, 138, "TEMPO" },
+    { "pedal_mode",   Kind::FxChoice, 1300, 138, "PEDAL" },
+};
+// buttons inside the USER PRESETS section
+constexpr Box kSavePresetBtn { 44, 470, 170, 34 };
+constexpr Box kOpenFolderBtn { 228, 470, 170, 34 };
 
 // time knob -> the SYNC switch it follows, and its range in ms when not synced
 struct TimeLink { const char* timeId; const char* syncId; float msLo, msHi; bool squareLaw; };

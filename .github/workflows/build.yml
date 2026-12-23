@@ -1,5 +1,8 @@
-# LIBELLA: build, test and package for macOS (Apple Silicon), Windows (x64) and Linux (x86_64).
-# Every push builds installers (Actions > run > Artifacts). Pushing a tag "v*" also publishes a Release.
+# LIBELLA: build, test and package for macOS (Apple Silicon / universal), Windows (x64) and Linux (x86_64).
+#  - push to main / pull request: Windows + Linux
+#  - manual run (Actions > Build & package > Run workflow) or a tag "v*": also macOS
+#  - a tag "v*" also publishes a GitHub Release with every installer
+# Add "[skip ci]" to a commit message to push without building.
 name: Build & package
 
 on:
@@ -8,34 +11,45 @@ on:
     tags: [ "v*" ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: "Also build the macOS installers"
+        type: boolean
+        default: true
 
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  plan:
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        shell: bash
+        run: |
+          WIN='{"name":"Windows (x64)","os":"windows-2022","artifact":"Windows-x64"}'
+          LNX='{"name":"Linux (x86_64)","os":"ubuntu-22.04","artifact":"Linux-x86_64"}'
+          MAC='{"name":"macOS (Apple Silicon)","os":"macos-latest","artifact":"macOS-arm64"}'
+          MACU='{"name":"macOS (Universal)","os":"macos-15-intel","artifact":"macOS-universal","universal":true}'
+          if [[ "${{ github.ref }}" == refs/tags/v* ]] || [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.macos }}" == "true" ]]; then
+            echo "matrix={\"include\":[$MAC,$MACU,$WIN,$LNX]}" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix={\"include\":[$WIN,$LNX]}" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: ${{ matrix.name }}
+    needs: plan
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     env:
       HAS_MACOS_CERTS: ${{ secrets.MACOS_CERTS_P12 != '' }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: macOS (Apple Silicon)
-            os: macos-latest        # Apple Silicon (macOS 26)
-            artifact: macOS-arm64
-          - name: macOS (Universal, Intel runner)
-            os: macos-15-intel      # more capacity; builds arm64 + x86_64, native on M chips
-            artifact: macOS-universal
-            universal: true
-          - name: Windows (x64)
-            os: windows-2022
-            artifact: Windows-x64
-          - name: Linux (x86_64)
-            os: ubuntu-22.04
-            artifact: Linux-x86_64
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
 
     steps:
       - uses: actions/checkout@v4

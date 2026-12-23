@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Renders a PNG preview of the LIBELLA panel from Source/gui/PanelLayout.h, showing the
 values of a factory preset (default: "Libella"). Same geometry and styling as the JUCE editor.
-Usage: python3 tools/render_gui_preview.py [out.png] [preset name] [scale] [synth|fx]   (needs rsvg-convert)"""
+Usage: python3 tools/render_gui_preview.py [out.png] [preset name] [scale] [synth|fx|setup]   (needs rsvg-convert)"""
 import re, sys, os, subprocess, math, base64
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,13 +23,18 @@ C = {k: col(k) for k in ['kColBackground','kColSection','kColSectionLib','kColLi
                          'kColAccent','kColLibella','kColKnobCap','kColWood1','kColWood2']}
 
 PAGE = sys.argv[4] if len(sys.argv) > 4 else 'synth'
-synth_part, fx_part = lay.split('EFFECTS page')
-part = fx_part if PAGE == 'fx' else synth_part
+synth_part, rest = lay.split('EFFECTS page')
+fx_part, setup_part = rest.split('SETUP page')
+setup_part = setup_part.split('time knob ->')[0]
+part = {'fx': fx_part, 'setup': setup_part}.get(PAGE, synth_part)
+def box(name):
+    m = re.search(r'%s\s*\{\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\s*\}' % name, lay)
+    return tuple(float(v) for v in m.groups())
 sections = [(m[0], *map(float, m[1:5]), m[5] == 'true') for m in
             re.findall(r'\{\s*"([^"]+)",\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*(true|false)\s*\}', part)]
 controls = re.findall(r'\{\s*"(\w+)",\s*Kind::(\w+),\s*([\d.]+),\s*([\d.]+),\s*"([^"]*)"\s*\}', part)
 timelinks = {m[0]: (m[1], float(m[2]), float(m[3]), m[4] == 'true') for m in
-             re.findall(r'\{\s*"(\w+)",\s*"(\w+)",\s*([\d.]+)f,\s*([\d.]+)f,\s*(true|false)\s*\}', fx_part)}
+             re.findall(r'\{\s*"(\w+)",\s*"(\w+)",\s*([\d.]+)f,\s*([\d.]+)f,\s*(true|false)\s*\}', lay)}
 DIVS = ["1/64","1/32T","1/32","1/16T","1/16","1/8T","1/16D","1/8","1/4T","1/8D","1/4","1/2T","1/4D","1/2","1/2D","1/1"]
 
 # parameters: enum order + ranges/defaults
@@ -73,21 +78,21 @@ add('<text x="%.1f" y="%.1f" text-anchor="middle" font-family="%s" font-size="%g
     LOGO_CX, LOGO_BASE, FONT, LOGO_TS, C['kColText'], LOGO_TS * 0.68, C['kColAccent']))
 add('<text x="%g" y="40" font-family="%s" font-size="26" font-weight="600" letter-spacing="7" fill="%s">LIBELLA</text>' % (WORD_X, FONT, C['kColText']))
 add('<text x="%g" y="39" font-family="%s" font-size="10" letter-spacing="2.5" fill="%s">POLYPHONIC SYNTHESIZER</text>' % (SUB_X, FONT, C['kColTextDim']))
-lx, lw = 600, 360
-add('<rect x="%d" y="14" width="%d" height="34" rx="4" fill="#111214" stroke="%s"/>' % (lx, lw, C['kColLine']))
-add('<text x="%d" y="37" font-family="DejaVu Sans Mono, monospace" font-size="15" fill="%s">%03d  %s</text>' % (lx + 14, C['kColAccent'], preset_index, preset_name))
-for bx, glyph in [(lx - 40, '&#9664;'), (lx + lw + 8, '&#9654;')]:
-    add('<rect x="%d" y="14" width="32" height="34" rx="4" fill="#1b1c1f" stroke="%s"/>' % (bx, C['kColLine']))
-    add('<text x="%d" y="36" text-anchor="middle" font-family="DejaVu Sans" font-size="11" fill="%s">%s</text>' % (bx + 16, C['kColText'], glyph))
-for tx, tw, name, active in [(1020, 66, 'SYNTH', PAGE != 'fx'), (1092, 80, 'EFFECTS', PAGE == 'fx')]:
-    add('<rect x="%d" y="16" width="%d" height="30" rx="4" fill="%s" stroke="%s"/>' % (tx, tw, '#26282b' if active else '#1b1c1f', C['kColAccent'] if active else C['kColLine']))
-    add('<text x="%d" y="35.5" text-anchor="middle" font-family="%s" font-size="10" font-weight="600" letter-spacing="1.5" fill="%s">%s</text>' % (tx + tw / 2, FONT, C['kColAccent'] if active else C['kColTextDim'], name))
-pedal = ['Sustain', 'Release (Prophet)'][int(params['PEDAL_MODE']['val'])]
-for i, (lab, val) in enumerate([('PEDAL', pedal), ('SIZE', '100 %')]):
-    x = 1186 + i * 190
-    add('<text x="%d" y="35" font-family="%s" font-size="9.5" letter-spacing="1.5" fill="%s">%s</text>' % (x, FONT, C['kColTextDim'], lab))
-    add('<rect x="%d" y="16" width="120" height="30" rx="4" fill="#1b1c1f" stroke="%s"/>' % (x + 48, C['kColLine']))
-    add('<text x="%d" y="35" font-family="%s" font-size="11" fill="%s">%s  &#9662;</text>' % (x + 58, FONT, C['kColText'], val))
+lx, ly, lw, lh = box('kDisplay')
+add('<rect x="%g" y="%g" width="%g" height="%g" rx="4" fill="#111214" stroke="%s"/>' % (lx, ly, lw, lh, C['kColLine']))
+add('<text x="%g" y="37" font-family="DejaVu Sans Mono, monospace" font-size="15" fill="%s">%03d  %s</text>' % (lx + 14, C['kColAccent'], preset_index, preset_name))
+for bname, glyph, fs in [('kPrevBtn', '&#9664;', 11), ('kNextBtn', '&#9654;', 11), ('kSaveBtn', 'SAVE', 10)]:
+    bx, by, bw, bh = box(bname)
+    add('<rect x="%g" y="%g" width="%g" height="%g" rx="4" fill="#1b1c1f" stroke="%s"/>' % (bx, by, bw, bh, C['kColLine']))
+    add('<text x="%g" y="36" text-anchor="middle" font-family="%s" font-size="%d" font-weight="600" letter-spacing="1" fill="%s">%s</text>' % (bx + bw / 2, FONT, fs, C['kColText'], glyph))
+for bname, name, pg in [('kTabSynth', 'SYNTH', 'synth'), ('kTabFx', 'EFFECTS', 'fx'), ('kTabSetup', 'SETUP', 'setup')]:
+    tx, ty, tw, th = box(bname); active = PAGE == pg
+    add('<rect x="%g" y="%g" width="%g" height="%g" rx="4" fill="%s" stroke="%s"/>' % (tx, ty, tw, th, '#26282b' if active else '#1b1c1f', C['kColAccent'] if active else C['kColLine']))
+    add('<text x="%g" y="35.5" text-anchor="middle" font-family="%s" font-size="10" font-weight="600" letter-spacing="1.5" fill="%s">%s</text>' % (tx + tw / 2, FONT, C['kColAccent'] if active else C['kColTextDim'], name))
+sx, sy, sw_, sh_ = box('kSizeBox')
+add('<text x="%g" y="35" font-family="%s" font-size="9.5" letter-spacing="1.5" fill="%s">SIZE</text>' % (sx - 48, FONT, C['kColTextDim']))
+add('<rect x="%g" y="%g" width="%g" height="%g" rx="4" fill="#1b1c1f" stroke="%s"/>' % (sx, sy, sw_, sh_, C['kColLine']))
+add('<text x="%g" y="35" font-family="%s" font-size="11" fill="%s">100 %%  &#9662;</text>' % (sx + 10, FONT, C['kColText']))
 
 for title, x, y, w, h, lib in sections:
     add('<rect x="%g" y="%g" width="%g" height="%g" rx="8" fill="%s" stroke="%s"/>' % (x, y, w, h, C['kColSectionLib'] if lib else C['kColSection'], C['kColLine']))
@@ -140,9 +145,36 @@ for pid, kind, x, y, label in controls:
         else:
             ms = hi * k * k if sq else lo * (hi / lo) ** k
             txt = '%.0f ms' % ms
+    elif pid.startswith('scale_') and kind == 'FxKnob':
+        txt = '%+d c' % round(p['val']) if round(p['val']) != 0 else '0 c'
+    elif pid == 'tempo':
+        txt = '%d BPM' % round(p['val'])
     if txt is not None:
         add('<text x="%g" y="%g" text-anchor="middle" font-family="DejaVu Sans Mono" font-size="8.6" fill="%s">%s</text>' % (x, y + 60, C['kColAccent'], txt))
 
+def para(text, x, y, w, size=10.5, bright=False, lh=15):
+    words = text.split(); line = ''; yy = y
+    maxch = int(w / (size * 0.52))
+    for wd in words:
+        if len(line) + len(wd) + 1 > maxch:
+            add('<text x="%g" y="%g" font-family="%s" font-size="%g" fill="%s">%s</text>' % (x, yy, FONT, size, C['kColText'] if bright else C['kColTextDim'], line.replace('&', '&amp;')))
+            line = wd; yy += lh
+        else:
+            line = (line + ' ' + wd).strip()
+    if line: add('<text x="%g" y="%g" font-family="%s" font-size="%g" fill="%s">%s</text>' % (x, yy, FONT, size, C['kColText'] if bright else C['kColTextDim'], line.replace('&', '&amp;')))
+if PAGE == 'setup':
+    para('Scale mode, as on the original: retunes the 12 notes of the octave. Choose a temperament and its root key, or CUSTOM and set each note in cents with the knobs below.', 190, 124, 800)
+    para('Tempo now: 120.0 BPM  (TEMPO knob)', 1060, 222, 460, bright=True)
+    para('CLOCK OUT sends MIDI clock (24 ppq): in a DAW it follows the transport (Start / Stop), standalone it runs at the TEMPO knob. THRU passes incoming MIDI to the output.', 1060, 244, 460)
+    para('Save the current sound (synth + effects) with SAVE in the top bar or the button below. User presets appear in the preset menu (click the display) under "User presets". Tuning, MIDI and pedal settings are global: presets do not change them.', 44, 372, 710)
+    para('Folder:  ~/Documents/fiftyONE3/Libella/Presets', 44, 442, 710, bright=True)
+    para('LIBELLA 1.0.0  -  fiftyONE3', 820, 372, 700, bright=True)
+    para('Polyphonic synthesizer modelled on the classic 5-voice analog poly of 1978, with master effects. File 1 programs are transcribed from the original Rev 3.3 owner\'s manual; File 2 and 3 are interpretations of the program names. Formats: AU (macOS), VST3, LV2 (Linux), standalone.', 820, 398, 700)
+    para('Right-click any control for MIDI Learn. Double-click a knob to reset it.', 820, 482, 700)
+    for bname, label in [('kSavePresetBtn', 'SAVE PRESET...'), ('kOpenFolderBtn', 'OPEN FOLDER')]:
+        bx, by, bw, bh = box(bname)
+        add('<rect x="%g" y="%g" width="%g" height="%g" rx="4" fill="#1b1c1f" stroke="%s"/>' % (bx, by, bw, bh, C['kColLine']))
+        add('<text x="%g" y="%g" text-anchor="middle" font-family="%s" font-size="10" font-weight="600" letter-spacing="1.2" fill="%s">%s</text>' % (bx + bw / 2, by + 21, FONT, C['kColText'], label))
 if PAGE == 'fx':
     add('<text x="1290" y="150" font-family="%s" font-size="34" font-weight="600" fill="%s">120.0</text>' % (FONT, C['kColAccent']))
     add('<text x="1400" y="150" font-family="%s" font-size="12" letter-spacing="2" fill="%s">BPM</text>' % (FONT, C['kColTextDim']))

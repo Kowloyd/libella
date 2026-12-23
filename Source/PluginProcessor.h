@@ -3,6 +3,7 @@
 #include "dsp/SynthEngine.h"
 #include "dsp/Presets.h"
 #include "dsp/fx/FxChain.h"
+#include "dsp/MidiClock.h"
 #include <atomic>
 
 class LibellaProcessor : public juce::AudioProcessor
@@ -24,7 +25,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 2.0; }
+    double getTailLengthSeconds() const override { return 30.0; } // long reverbs / echoes
 
     int getNumPrograms() override { return (int) libella::factoryPresets().size(); }
     int getCurrentProgram() override { return currentProgram; }
@@ -50,10 +51,21 @@ public:
     int learningParam() const { return learnParam.load(); }
     int ccForParam (int paramIndex) const;
 
+    // User presets: <Documents>/fiftyONE3/Libella/Presets/*.libella (synth + effects; setup stays)
+    static juce::File userPresetFolder();
+    juce::Array<juce::File> userPresetFiles() const;
+    bool saveUserPreset (const juce::String& name);
+    bool loadUserPreset (const juce::File& file);
+    juce::String presetDisplayName() const;             // "007  Libella" or "USER  My Pad"
+    std::atomic<int> presetChangeCount { 0 };
+
 private:
     libella::SynthEngine engine;
     libella::fx::FxChain fx;
     int currentProgram = 0;
+    juce::String userPresetName;                        // empty = factory program
+    libella::MidiClockGen freeClock;
+    bool hostWasPlaying = false, clockWasOn = false;
     std::array<std::atomic<int>, 128> ccMap;   // CC -> parameter index, -1 = none
     std::atomic<int> learnParam { -1 };
     std::array<std::atomic<float>*, libella::NUM_PARAMS> raw {};

@@ -32,10 +32,81 @@ void LibellaProcessor::setCurrentProgram (int index)
     const auto& presets = factoryPresets();
     if (index < 0 || index >= (int) presets.size()) return;
     currentProgram = index;
+    userPresetName.clear();
     const SynthParams p = presets[(size_t) index].toParams();
     for (int i = 0; i < NUM_PARAMS; ++i)
-        if (auto* param = apvts.getParameter (kParams[i].id))
-            param->setValueNotifyingHost (param->convertTo0to1 (p[i]));
+        if (! isGlobalParam (i))                       // tuning, MIDI and pedal settings stay as they are
+            if (auto* param = apvts.getParameter (kParams[i].id))
+                param->setValueNotifyingHost (param->convertTo0to1 (p[i]));
+    ++presetChangeCount;
+}
+
+//==============================================================================
+juce::File LibellaProcessor::userPresetFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+               .getChildFile ("fiftyONE3").getChildFile ("Libella").getChildFile ("Presets");
+}
+
+juce::Array<juce::File> LibellaProcessor::userPresetFiles() const
+{
+    auto files = userPresetFolder().findChildFiles (juce::File::findFiles, false, "*.libella");
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+               { return a.getFileNameWithoutExtension().compareNatural (b.getFileNameWithoutExtension()) < 0; });
+    return files;
+}
+
+bool LibellaProcessor::saveUserPreset (const juce::String& name)
+{
+    const auto clean = name.trim();
+    if (clean.isEmpty()) return false;
+    auto folder = userPresetFolder();
+    if (! folder.createDirectory()) return false;
+
+    juce::XmlElement root ("LibellaPreset");
+    root.setAttribute ("name", clean);
+    root.setAttribute ("version", JucePlugin_VersionString);
+    for (int i = 0; i < NUM_PARAMS; ++i)
+    {
+        if (isGlobalParam (i)) continue;
+        auto* e = root.createNewChildElement ("PARAM");
+        e->setAttribute ("id", kParams[i].id);
+        e->setAttribute ("value", (double) raw[(size_t) i]->load());
+    }
+    const auto file = folder.getChildFile (juce::File::createLegalFileName (clean) + ".libella");
+    if (! root.writeTo (file)) return false;
+    userPresetName = clean;
+    ++presetChangeCount;
+    return true;
+}
+
+bool LibellaProcessor::loadUserPreset (const juce::File& file)
+{
+    auto xml = juce::parseXML (file);
+    if (xml == nullptr || ! xml->hasTagName ("LibellaPreset")) return false;
+
+    SynthParams p; // defaults for anything an older preset file does not contain
+    for (auto* e : xml->getChildWithTagNameIterator ("PARAM"))
+    {
+        const auto id = e->getStringAttribute ("id");
+        for (int i = 0; i < NUM_PARAMS; ++i)
+            if (id == kParams[i].id) p[i] = (float) e->getDoubleAttribute ("value", kParams[i].def);
+    }
+    for (int i = 0; i < NUM_PARAMS; ++i)
+        if (! isGlobalParam (i))
+            if (auto* param = apvts.getParameter (kParams[i].id))
+                param->setValueNotifyingHost (param->convertTo0to1 (p[i]));
+    userPresetName = xml->getStringAttribute ("name", file.getFileNameWithoutExtension());
+    ++presetChangeCount;
+    return true;
+}
+
+juce::String LibellaProcessor::presetDisplayName() const
+{
+    if (userPresetName.isNotEmpty()) return "USER  " + userPresetName;
+    const auto& presets = factoryPresets();
+    const int i = juce::jlimit (0, (int) presets.size() - 1, currentProgram);
+    return juce::String (i + 1).paddedLeft ('0', 3) + "  " + presets[(size_t) i].name;
 }
 
 const juce::String LibellaProcessor::getProgramName (int index)
@@ -133,17 +204,26 @@ void LibellaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const int n = buffer.getNumSamples();
 
     // host tempo (DAW sync); in standalone the MIDI clock drives currentBpm
-    bool hostTempo = false;
+    bool hostTempo = false, hostTransport = false, hostPlaying = false;
+    double hostPpq = 0.0;
     if (wrapperType != juce::AudioProcessor::wrapperType_Standalone)
         if (auto* ph = getPlayHead())
             if (auto pos = ph->getPosition())
+            {
                 if (auto bpm = pos->getBpm())
                 {
                     currentBpm.store (*bpm);
                     hostTempo = true;
                 }
+                if (auto ppq = pos->getPpqPosition())
+                {
+                    hostPpq = *ppq;
+                    hostTransport = true;
+                    hostPlaying = pos->getIsPlaying();
+                }
+            }
     tempoSource.store (hostTempo ? 1 : (clockPeriodAvg > 0.0 ? 2 : 0));
-    if (! hostTempo && clockPeriodAvg <= 0.0) currentBpm.store (120.0);
+    if (! hostTempo && clockPeriodAvg <= 0.0) currentBpm.store ((double) raw[(size_t) TEMPO]->load());
 
     for (int i = 0; i < NUM_PARAMS; ++i) params[i] = raw[(size_t) i]->load();
     engine.setParams (params);
@@ -169,8 +249,45 @@ void LibellaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     if (R == L && buffer.getNumChannels() > 1) buffer.copyFrom (1, 0, buffer, 0, 0, n);
 
+    // ---- MIDI out: thru (optional) + our own clock (optional)
+    const bool thru = params.on (MIDI_THRU);
+    const bool clockOn = params.on (CLOCK_OUT);
+    juce::MidiBuffer out;
+    if (thru)
+        for (const auto meta : midi)
+        {
+            const auto m = meta.getMessage();
+            const bool realtimeClock = m.isMidiClock() || m.isMidiStart() || m.isMidiStop() || m.isMidiContinue();
+            if (! (clockOn && realtimeClock)) out.addEvent (m, meta.samplePosition); // our clock replaces an incoming one
+        }
+
+    if (hostTransport)
+    {
+        if (clockOn)
+        {
+            if (hostPlaying && ! hostWasPlaying)
+                out.addEvent (hostPpq < 0.01 ? juce::MidiMessage::midiStart() : juce::MidiMessage::midiContinue(), 0);
+            if (hostPlaying)
+                MidiClockGen::hostTicks (hostPpq, currentBpm.load(), sampleRate, n,
+                                         [&out] (int s) { out.addEvent (juce::MidiMessage::midiClock(), s); });
+            if (! hostPlaying && hostWasPlaying)
+                out.addEvent (juce::MidiMessage::midiStop(), 0);
+        }
+        hostWasPlaying = hostPlaying;
+    }
+    else
+    {
+        // standalone or a host without a transport: free-running clock at the current tempo
+        if (clockOn && ! clockWasOn) { freeClock.reset(); out.addEvent (juce::MidiMessage::midiStart(), 0); }
+        if (clockOn)
+            freeClock.freeTicks (currentBpm.load(), sampleRate, n,
+                                 [&out] (int s) { out.addEvent (juce::MidiMessage::midiClock(), s); });
+        if (! clockOn && clockWasOn) out.addEvent (juce::MidiMessage::midiStop(), 0);
+    }
+    clockWasOn = clockOn;
+    midi.swapWith (out);
+
     sampleCounter += n;
-    // MIDI out: incoming MIDI is passed through unchanged (MIDI thru)
 }
 
 juce::AudioProcessorEditor* LibellaProcessor::createEditor()
@@ -188,6 +305,7 @@ void LibellaProcessor::getStateInformation (juce::MemoryBlock& destData)
             learn.setProperty ("cc" + juce::String (cc), kParams[idx].id, nullptr);
     state.appendChild (learn, nullptr);
     state.setProperty ("program", currentProgram, nullptr);
+    state.setProperty ("userPreset", userPresetName, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -209,6 +327,8 @@ void LibellaProcessor::setStateInformation (const void* data, int sizeInBytes)
                     if (id == kParams[p].id && cc >= 0 && cc < 128) ccMap[(size_t) cc].store (p);
             }
             currentProgram = (int) tree.getProperty ("program", currentProgram);
+            userPresetName = tree.getProperty ("userPreset", juce::String()).toString();
+            ++presetChangeCount;
             apvts.replaceState (tree);
         }
 }

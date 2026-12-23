@@ -76,6 +76,13 @@ int SynthEngine::numVoices() const
     return std::max (dbl ? 2 : 1, std::min (kMaxVoices, notes * (dbl ? 2 : 1)));
 }
 
+float SynthEngine::tunedNote (int note) const
+{
+    float custom[12];
+    for (int i = 0; i < 12; ++i) custom[i] = cur[SCALE_C + i];
+    return (float) note + tuningCents (note, (int) cur[TUNING], (int) cur[SCALE_ROOT], custom) * 0.01f;
+}
+
 int SynthEngine::activeVoiceCount() const
 {
     int n = 0;
@@ -92,10 +99,10 @@ void SynthEngine::triggerVoice (Voice& v, int note, float vel, bool retrigger)
     v.sustained = false;
     v.velocity = vel;
     v.stamp = ++counter;
-    v.targetPitch = (float) note;
+    v.targetPitch = tunedNote (note);
 
     const bool useGlide = unisonActive && cur[GLIDE] > 0.01f && ! wasIdle;
-    if (! useGlide) v.pitch = (float) note;
+    if (! useGlide) v.pitch = v.targetPitch;
 
     if (retrigger || wasIdle)
     {
@@ -128,8 +135,8 @@ void SynthEngine::unisonUpdate (bool retrigger)
         else
         {
             v.note = lowest;
-            v.targetPitch = (float) lowest;
-            if (cur[GLIDE] <= 0.01f) v.pitch = (float) lowest;
+            v.targetPitch = tunedNote (lowest);
+            if (cur[GLIDE] <= 0.01f) v.pitch = v.targetPitch;
         }
     }
 }
@@ -359,6 +366,7 @@ void SynthEngine::renderVoice (Voice& v, int nOs)
     const float vin = cur[VINTAGE] * 0.1f;
     const int vIndex = (int) (&v - voices.data());
     const int nv = numVoices();
+    if (v.note >= 0) v.targetPitch = tunedNote (v.note); // live retuning (scale mode)
 
     // ---- slow analog drift
     const float newTargetChance = (float) (kChunk / sr) / 1.5f; // a new drift target every ~1.5 s

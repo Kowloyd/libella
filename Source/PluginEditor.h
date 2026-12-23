@@ -68,15 +68,15 @@ private:
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAtt;
 
     juce::TextButton prevButton { juce::String::charToString (0x25C0) }, nextButton { juce::String::charToString (0x25B6) };
-    juce::TextButton synthTab { "SYNTH" }, fxTab { "EFFECTS" };
+    juce::TextButton synthTab { "SYNTH" }, fxTab { "EFFECTS" }, setupTab { "SETUP" };
+    juce::TextButton saveButton { "SAVE" }, savePresetButton { "SAVE PRESET..." }, openFolderButton { "OPEN FOLDER" };
     juce::Label programDisplay;
-    juce::ComboBox pedalBox, sizeBox;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> pedalAtt;
+    juce::ComboBox sizeBox;
     juce::TooltipWindow tooltips { this, 600 };
 
     juce::Image logo;
     int page = 0;
-    int shownProgram = -1, shownLearn = -2, shownTempoSrc = -1;
+    int shownProgram = -1, shownLearn = -2, shownTempoSrc = -1, shownPresetCount = -1;
     double shownBpm = -1.0;
 
     void addControl (const libella::gui::Control& c, int pageIndex);
@@ -85,6 +85,7 @@ private:
     void refreshDisplay();
     void showProgramMenu();
     void showLearnMenu (int paramIndex);
+    void showSaveDialog();
     void stepProgram (int delta);
     juce::String valueText (const libella::gui::Control& c) const;
     void drawLogo (juce::Graphics& g);
